@@ -554,8 +554,9 @@ export const hisabScreen = {
 
       if (accountDrawer) {
         accountDrawer.label = 'Add New Account';
-        if (typeof accountDrawer.show === 'function') accountDrawer.show();
-        else accountDrawer.open = true;
+        setTimeout(() => {
+          accountDrawer.open = true;
+        }, 20);
       }
     }
 
@@ -576,8 +577,9 @@ export const hisabScreen = {
 
       if (accountDrawer) {
         accountDrawer.label = `Edit ${acc.name || 'Account'}`;
-        if (typeof accountDrawer.show === 'function') accountDrawer.show();
-        else accountDrawer.open = true;
+        setTimeout(() => {
+          accountDrawer.open = true;
+        }, 20);
       }
     }
 
@@ -662,7 +664,9 @@ export const hisabScreen = {
           }).join('');
 
           accountsContainer.querySelectorAll('.hisab-account-card').forEach((card) => {
-            card.addEventListener('click', () => {
+            card.addEventListener('click', (e) => {
+              e.preventDefault();
+              e.stopPropagation();
               const accId = card.getAttribute('data-account-id');
               const acc = accountsList.find((a) => String(a.id || a.key) === String(accId));
               if (acc) {
@@ -918,6 +922,12 @@ export const hisabScreen = {
     if (debtDueInput) debtDueInput.value = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
 
     // Deep linking: check query parameters (e.g. #/hisab?action=record or #/hisab?action=debt)
+    if (params?.action === 'add-account' || params?.action === 'account') {
+      setTimeout(() => {
+        openAddAccountDrawer();
+      }, 50);
+      window.history.replaceState(null, '', '#/hisab');
+    }
     if (params?.action === 'record' || params?.action === 'spend' || params?.action === 'add' || params?.action === 'expense' || params?.action === 'income') {
       setTimeout(() => {
         openTxDrawer(params?.type === 'income' || params?.action === 'income' ? 'income' : 'expense');
@@ -2200,8 +2210,14 @@ export const hisabScreen = {
     const accountSaveBtn = document.getElementById('account-save-btn');
     const accountDeleteBtn = document.getElementById('account-delete-btn');
 
-    btnAddAccount?.addEventListener('click', () => {
+    btnAddAccount?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       openAddAccountDrawer();
+    });
+
+    accountDrawer?.addEventListener('click', (e) => {
+      e.stopPropagation();
     });
 
     accountSaveBtn?.addEventListener('click', async (e) => {

@@ -72,6 +72,18 @@ export const addScreen = {
             </div>
             <div style="color:var(--wa-color-text-quiet); font-size:1.1rem;">&rarr;</div>
           </a>
+
+          <!-- 6. Add Bank / Cash Account -->
+          <a class="card list-row universal-create-row" href="#/hisab?action=add-account" style="padding:1rem; text-decoration:none; color:inherit;">
+            <div class="list-row__icon" style="background:var(--wa-color-green-90, #dcfce7); color:#16a34a;">
+              ${icon('building-columns')}
+            </div>
+            <div class="list-row__body">
+              <div class="list-row__title" style="font-weight:700;">Add Bank / Cash Account</div>
+              <div class="list-row__subtitle text-quiet">Configure a bank account or cash wallet with starting balance</div>
+            </div>
+            <div style="color:var(--wa-color-text-quiet); font-size:1.1rem;">&rarr;</div>
+          </a>
         </div>
       </div>
     `;

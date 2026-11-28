@@ -117,8 +117,9 @@ export function openDevConsole() {
     refreshDevTrace();
     refreshDevStore();
     refreshDevEnv();
-    if (typeof drawer.show === 'function') drawer.show();
-    else drawer.open = true;
+    setTimeout(() => {
+      drawer.open = true;
+    }, 20);
   }
 }
 
@@ -215,8 +216,15 @@ export function mountDevConsole() {
   });
 
   // Attach floating pill listener
-  document.getElementById('dev-floating-pill')?.addEventListener('click', () => {
+  document.getElementById('dev-floating-pill')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     openDevConsole();
+  });
+
+  const devDrawer = document.getElementById('dev-console-drawer');
+  devDrawer?.addEventListener('click', (e) => {
+    e.stopPropagation();
   });
 
   // Tab switching

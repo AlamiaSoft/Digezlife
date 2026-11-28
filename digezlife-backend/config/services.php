@@ -38,7 +38,7 @@ return [
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
-        'redirect' => env('GOOGLE_REDIRECT_URI', 'https://gharlapi.alamiaconnect.com/api/v1/auth/oauth/google/callback'),
+        'redirect' => env('GOOGLE_REDIRECT_URI', 'https://gharlyapp.alamiaconnect.com/api/v1/auth/oauth/google/callback'),
     ],
 
 ];

@@ -23,12 +23,12 @@ These are the URIs where Google redirects users after approving account access:
 
 | Environment | Authorized Redirect URI | Purpose |
 |---|---|---|
-| **Production API (Primary)** | `https://gharlapi.alamiaconnect.com/api/v1/auth/oauth/google/callback` | Exchanges auth code for Sanctum session & auto-links household |
-| **Production PWA (Fallback)**| `https://gharlyapp.alamiaconnect.com` | Direct origin fallback |
+| **Production (Primary)** | `https://gharlyapp.alamiaconnect.com/api/v1/auth/oauth/google/callback` | Live PWA & API callback on primary domain |
+| **API Domain (Alternative)**| `https://gharlapi.alamiaconnect.com/api/v1/auth/oauth/google/callback` | Direct API sub-domain callback |
 | **Local Dev API** | `http://127.0.0.1:8000/api/v1/auth/oauth/google/callback` | Local test callback |
 | **Local Dev API (localhost)**| `http://localhost:8000/api/v1/auth/oauth/google/callback` | Local test callback |
 
-> **IMPORTANT:** In Google Cloud Console, make sure you enter `https://gharlapi.alamiaconnect.com/api/v1/auth/oauth/google/callback` under **Authorized redirect URIs**.
+> **IMPORTANT:** In Google Cloud Console, make sure you enter `https://gharlyapp.alamiaconnect.com/api/v1/auth/oauth/google/callback` under **Authorized redirect URIs**. (You can also add `https://gharlapi.alamiaconnect.com/api/v1/auth/oauth/google/callback` as an additional authorized URI).
 
 ---
 
@@ -45,7 +45,7 @@ In your Portainer Web UI:
 # -----------------------------------------------------------------
 GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=GOCSPX-your-google-client-secret
-GOOGLE_REDIRECT_URI=https://gharlapi.alamiaconnect.com/api/v1/auth/oauth/google/callback
+GOOGLE_REDIRECT_URI=https://gharlyapp.alamiaconnect.com/api/v1/auth/oauth/google/callback
 FRONTEND_URL=https://gharlyapp.alamiaconnect.com
 ```
 

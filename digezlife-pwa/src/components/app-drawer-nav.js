@@ -4,6 +4,7 @@ import { authStore } from '../state/store.js';
 import { householdStore } from '../state/household-store.js';
 import { filterStore } from '../state/filter-store.js';
 import { householdSync } from '../services/household-sync.js';
+import { openDevConsole } from './dev-console.js';
 
 export function appDrawerHTML() {
   return `
@@ -211,6 +212,16 @@ export function updateAppDrawerContent() {
       householdSync.sync({ force: true });
       updateAppDrawerContent();
     }
+  });
+
+  const devConsoleLink = container.querySelector('#dev-console-drawer-link');
+  devConsoleLink?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeAppDrawer();
+    setTimeout(() => {
+      openDevConsole();
+    }, 150);
   });
 
   // Attach click listener to close drawer when navigating
