@@ -70,6 +70,11 @@ services:
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET}"
       GOOGLE_REDIRECT_URI: "${GOOGLE_REDIRECT_URI:-https://gharlyapp.alamiaconnect.com/api/v1/auth/oauth/google/callback}"
       FRONTEND_URL: "${FRONTEND_URL:-https://gharlyapp.alamiaconnect.com}"
+      # Container Logging & Debugging (Configurable in Portainer Stack)
+      LOG_CHANNEL: "${LOG_CHANNEL:-stack}"
+      LOG_STACK: "${LOG_STACK:-single,stderr}"
+      LOG_LEVEL: "${LOG_LEVEL:-debug}"
+      LOG_HTTP_REQUESTS: "${LOG_HTTP_REQUESTS:-true}"
     volumes:
       - gharly-storage:/app/storage
       - gharly-db:/app/database

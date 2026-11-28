@@ -79,66 +79,80 @@ class OAuthController extends BaseController
             return $this->errorResponse('OAuth Failed', $e->getMessage(), 400);
         }
 
-        $userModel = config('tenant-engine.models.user');
+        try {
+            $userModel = config('tenant-engine.models.user') ?? \App\Models\User::class;
 
-        // Find or create user
-        $user = $userModel::where('email', $socialiteUser->getEmail())->first();
+            // Find or create user
+            $user = $userModel::where('email', $socialiteUser->getEmail())->first();
 
-        if (! $user) {
-            $user = $userModel::create([
-                'name' => $socialiteUser->getName() ?: 'Household Member',
-                'email' => $socialiteUser->getEmail(),
-                'email_verified_at' => now(),
-            ]);
-        }
-
-        // Auto-provision personal household if user does not belong to any
-        $tenant = $user->tenants()->first();
-        if (! $tenant) {
-            $tenantId = 'hsh_' . strtolower(\Illuminate\Support\Str::random(8));
-            $tenant = \Alamia\Core\Tenant\Models\Tenant::create([
-                'id' => $tenantId,
-                'name' => ($user->name ?: 'My') . "'s Household",
-                'status' => 'active',
-            ]);
-            \App\Models\TenantMembership::create([
-                'tenant_id' => $tenant->id,
-                'user_id' => $user->id,
-                'is_owner' => true,
-                'status' => 'active',
-                'joined_at' => now(),
-            ]);
-
-            if (class_exists(\Modules\Grocery\Models\GroceryList::class)) {
-                \Modules\Grocery\Models\GroceryList::create([
-                    'tenant_id' => $tenant->id,
-                    'name' => 'Weekly Essentials',
-                    'icon' => 'cart',
-                    'color' => '#0d6b68',
+            if (! $user) {
+                $user = $userModel::create([
+                    'name' => $socialiteUser->getName() ?: 'Household Member',
+                    'email' => $socialiteUser->getEmail(),
+                    'email_verified_at' => now(),
+                    'password' => bcrypt(\Illuminate\Support\Str::random(32)),
                 ]);
             }
+
+            // Auto-provision personal household if user does not belong to any
+            $tenant = $user->tenants()->first();
+            if (! $tenant) {
+                $tenantId = 'hsh_' . strtolower(\Illuminate\Support\Str::random(8));
+                $tenant = \Alamia\Core\Tenant\Models\Tenant::create([
+                    'id' => $tenantId,
+                    'name' => ($user->name ?: 'My') . "'s Household",
+                    'status' => 'active',
+                ]);
+                \App\Models\TenantMembership::create([
+                    'tenant_id' => $tenant->id,
+                    'user_id' => $user->id,
+                    'is_owner' => true,
+                    'status' => 'active',
+                    'joined_at' => now(),
+                ]);
+
+                if (class_exists(\Modules\Grocery\Models\GroceryList::class)) {
+                    \Modules\Grocery\Models\GroceryList::create([
+                        'tenant_id' => $tenant->id,
+                        'name' => 'Weekly Essentials',
+                        'icon' => 'cart',
+                        'color' => '#0d6b68',
+                    ]);
+                }
+            }
+
+            // Store OAuth provider info
+            try {
+                OAuthProvider::updateOrCreate(
+                    [
+                        'user_id' => $user->id,
+                        'provider' => $provider,
+                    ],
+                    [
+                        'provider_id' => $socialiteUser->getId(),
+                        'provider_token' => $socialiteUser->token,
+                        'provider_refresh_token' => $socialiteUser->refreshToken,
+                        'provider_data' => [
+                            'name' => $socialiteUser->getName(),
+                            'email' => $socialiteUser->getEmail(),
+                            'avatar' => $socialiteUser->getAvatar(),
+                        ],
+                    ]
+                );
+            } catch (Exception $e) {
+                \Illuminate\Support\Facades\Log::warning('[OAuth] Failed to store OAuthProvider record: ' . $e->getMessage());
+            }
+
+            // Create auth token
+            $token = $user->createToken('oauth-token')->plainTextToken;
+        } catch (Exception $e) {
+            \Illuminate\Support\Facades\Log::error('[OAuth] User provisioning error: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+            if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
+                $frontendUrl = rtrim(env('FRONTEND_URL', 'https://gharlyapp.alamiaconnect.com'), '/');
+                return redirect("{$frontendUrl}/#/login?error=" . urlencode('Authentication error: ' . $e->getMessage()));
+            }
+            return $this->errorResponse('OAuth Provisioning Failed', $e->getMessage(), 500);
         }
-
-        // Store OAuth provider info
-        OAuthProvider::updateOrCreate(
-            [
-                'user_id' => $user->id,
-                'provider' => $provider,
-            ],
-            [
-                'provider_id' => $socialiteUser->getId(),
-                'provider_token' => $socialiteUser->token,
-                'provider_refresh_token' => $socialiteUser->refreshToken,
-                'provider_data' => [
-                    'name' => $socialiteUser->getName(),
-                    'email' => $socialiteUser->getEmail(),
-                    'avatar' => $socialiteUser->getAvatar(),
-                ],
-            ]
-        );
-
-        // Create auth token
-        $token = $user->createToken('oauth-token')->plainTextToken;
 
         // If accessed directly from browser redirect, bounce back to PWA with session
         if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
