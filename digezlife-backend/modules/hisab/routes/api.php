@@ -17,6 +17,12 @@ Route::middleware([
     Route::get('/summary', [HisabController::class, 'getSummary']);
     Route::get('/report', [HisabController::class, 'getReport']);
 
+    Route::get('/accounts', [HisabController::class, 'indexAccounts']);
+    Route::post('/accounts', [HisabController::class, 'storeAccount']);
+    Route::get('/accounts/{id}', [HisabController::class, 'showAccount']);
+    Route::put('/accounts/{id}', [HisabController::class, 'updateAccount']);
+    Route::delete('/accounts/{id}', [HisabController::class, 'destroyAccount']);
+
     Route::get('/debts', [HisabController::class, 'indexDebts']);
     Route::post('/debts', [HisabController::class, 'storeDebt']);
     Route::put('/debts/{id}', [HisabController::class, 'updateDebt']);

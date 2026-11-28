@@ -2,6 +2,8 @@ import { BRAND } from '../config/brand.js';
 import { icon } from './icon.js';
 import { authStore } from '../state/store.js';
 import { householdStore } from '../state/household-store.js';
+import { filterStore } from '../state/filter-store.js';
+import { householdSync } from '../services/household-sync.js';
 
 export function appDrawerHTML() {
   return `
@@ -27,6 +29,8 @@ export function updateAppDrawerContent() {
   const currentPlan = (household.plan || 'free').toLowerCase();
   const userName = user.name || 'Household Member';
   const isOwner = household.is_owner !== undefined ? household.is_owner : true;
+  const isDevUser = (user.email || '').toLowerCase() === 'amr.shah@gmail.com';
+  const activeFilter = filterStore.get();
 
   let planBadge = 'Free Household';
   let planBadgeClass = 'badge-gray';
@@ -58,6 +62,37 @@ export function updateAppDrawerContent() {
             Upgrade to Plus Family &rarr;
           </a>
         </div>
+      `
+          : ''
+      }
+    </div>
+
+    <!-- Active Reporting Period Filter Widget -->
+    <div class="drawer-timeframe-box" style="padding: 0.85rem; border-radius: 12px; background: var(--wa-color-surface-default, #fff); border: 1px solid var(--wa-color-surface-border, #e2e8f0); margin-bottom: 1.25rem;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem;">
+        <span style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--wa-color-text-quiet);">
+          Reporting Period
+        </span>
+        <span class="wa-tag badge-emerald" style="font-size: 0.68rem; font-weight: 700;">${filterStore.getTimeframeLabel()}</span>
+      </div>
+      <wa-select id="drawer-timeframe-select" size="s" value="${activeFilter.timeframe}" style="width: 100%;">
+        <wa-option value="all">All Time (Default)</wa-option>
+        <wa-option value="month">This Month</wa-option>
+        <wa-option value="week">This Week</wa-option>
+        <wa-option value="today">Today</wa-option>
+        <wa-option value="custom">Custom Range</wa-option>
+      </wa-select>
+
+      <div id="drawer-custom-date-row" style="display: ${activeFilter.timeframe === 'custom' ? 'flex' : 'none'}; gap: 0.5rem; margin-top: 0.5rem;">
+        <wa-input type="date" id="drawer-from-date" size="s" value="${activeFilter.fromDate || ''}" label="From" style="flex:1;"></wa-input>
+        <wa-input type="date" id="drawer-to-date" size="s" value="${activeFilter.toDate || ''}" label="To" style="flex:1;"></wa-input>
+      </div>
+      ${
+        activeFilter.timeframe === 'custom'
+          ? `
+        <wa-button size="s" variant="brand" id="drawer-apply-custom-btn" style="width: 100%; margin-top: 0.5rem;">
+          Apply Custom Dates
+        </wa-button>
       `
           : ''
       }
@@ -133,10 +168,50 @@ export function updateAppDrawerContent() {
             <span class="drawer-nav-icon">${icon('comment-dots')}</span>
             <span>WhatsApp Help &amp; Support</span>
           </a>
+          ${
+            isDevUser
+              ? `
+          <a href="#/dev-console" class="drawer-nav-link" id="dev-console-drawer-link" style="color: #ea580c; font-weight: 700; background: rgba(234, 88, 12, 0.08); border-radius: 8px;">
+            <span class="drawer-nav-icon" style="color: #ea580c;">${icon('code')}</span>
+            <span>Developer Console</span>
+            <span class="wa-tag" style="background:#ea580c; color:#fff; font-size:0.62rem; margin-left:auto;">DEV</span>
+          </a>
+          `
+              : ''
+          }
         </div>
       </div>
     </div>
   `;
+
+  // Timeframe select listener
+  const timeframeSelect = container.querySelector('#drawer-timeframe-select');
+  const customDateRow = container.querySelector('#drawer-custom-date-row');
+  const applyCustomBtn = container.querySelector('#drawer-apply-custom-btn');
+  const fromDateInput = container.querySelector('#drawer-from-date');
+  const toDateInput = container.querySelector('#drawer-to-date');
+
+  timeframeSelect?.addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val === 'custom') {
+      if (customDateRow) customDateRow.style.display = 'flex';
+      updateAppDrawerContent();
+    } else {
+      filterStore.setTimeframe(val);
+      householdSync.sync({ force: true });
+      updateAppDrawerContent();
+    }
+  });
+
+  applyCustomBtn?.addEventListener('click', () => {
+    const fromVal = fromDateInput?.value;
+    const toVal = toDateInput?.value;
+    if (fromVal && toVal) {
+      filterStore.setTimeframe('custom', fromVal, toVal);
+      householdSync.sync({ force: true });
+      updateAppDrawerContent();
+    }
+  });
 
   // Attach click listener to close drawer when navigating
   container.querySelectorAll('a').forEach((link) => {

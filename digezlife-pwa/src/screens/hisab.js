@@ -119,37 +119,19 @@ export const hisabScreen = {
             <div class="hisab-hero-meta text-quiet" id="hisab-hero-sub" style="font-size:0.82rem;">Current monthly cashflow status</div>
           </div>
 
-          <!-- Multi-Wallet Balances Overview (Cash, Bank, Mobile Wallet) -->
+          <!-- Multi-Wallet & Custom Accounts Overview -->
           <div class="hisab-wallets-panel" style="margin-top:0.75rem;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.4rem;">
               <span style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--wa-color-text-quiet);">
                 Accounts &amp; Wallets
               </span>
+              <button type="button" id="btn-add-account" style="border:none; background:transparent; font-size:0.75rem; font-weight:700; color:var(--wa-color-brand-fill, #0d6b68); cursor:pointer; display:inline-flex; align-items:center; gap:4px; padding:2px 6px;">
+                ${icon('plus')} Add Account
+              </button>
             </div>
-            <div class="hisab-wallets-grid" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0.4rem; width:100%; box-sizing:border-box;">
-              <!-- Cash Card -->
-              <div class="card wallet-card" style="padding:0.6rem 0.35rem; border-radius:12px; background:var(--wa-color-surface-default); min-width:0; overflow:hidden; box-sizing:border-box; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center;" title="Cash in Hand">
-                <span style="display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; background:var(--wa-color-green-90, #dcfce7); color:#16a34a; font-size:0.78rem; margin-bottom:0.35rem; flex-shrink:0;">
-                  ${icon('money-bill-wave')}
-                </span>
-                <div id="wallet-balance-cash" style="font-size:0.85rem; font-weight:800; color:var(--wa-color-text-normal); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; width:100%;">PKR 0</div>
-              </div>
-
-              <!-- Bank Card -->
-              <div class="card wallet-card" style="padding:0.6rem 0.35rem; border-radius:12px; background:var(--wa-color-surface-default); min-width:0; overflow:hidden; box-sizing:border-box; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center;" title="Bank Account">
-                <span style="display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; background:var(--wa-color-blue-90, #dbeafe); color:#2563eb; font-size:0.78rem; margin-bottom:0.35rem; flex-shrink:0;">
-                  ${icon('building-columns')}
-                </span>
-                <div id="wallet-balance-bank" style="font-size:0.85rem; font-weight:800; color:var(--wa-color-text-normal); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; width:100%;">PKR 0</div>
-              </div>
-
-              <!-- Mobile Wallet Card -->
-              <div class="card wallet-card" style="padding:0.6rem 0.35rem; border-radius:12px; background:var(--wa-color-surface-default); min-width:0; overflow:hidden; box-sizing:border-box; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center;" title="Mobile Wallet">
-                <span style="display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; background:var(--wa-color-orange-90, #ffedd5); color:#ea580c; font-size:0.78rem; margin-bottom:0.35rem; flex-shrink:0;">
-                  ${icon('mobile-screen-button')}
-                </span>
-                <div id="wallet-balance-wallet" style="font-size:0.85rem; font-weight:800; color:var(--wa-color-text-normal); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; width:100%;">PKR 0</div>
-              </div>
+            <!-- Dynamic Accounts Horizontal Scroll / Responsive Grid -->
+            <div id="hisab-accounts-container" class="hisab-accounts-grid" style="display:flex; gap:0.5rem; overflow-x:auto; padding-bottom:4px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; width:100%; box-sizing:border-box;">
+              <!-- Dynamically populated from active accounts -->
             </div>
           </div>
 
@@ -505,6 +487,33 @@ export const hisabScreen = {
             </wa-button>
           </form>
         </wa-drawer>
+
+        <!-- Add / Edit Account Drawer -->
+        <wa-drawer id="account-drawer" label="Manage Account" placement="bottom" style="--size: 490px;">
+          <form id="account-form" onsubmit="event.preventDefault(); return false;" class="stack" style="gap:1rem; padding:0.5rem 0;">
+            <input type="hidden" id="account-edit-id" value="">
+            
+            <wa-input label="Account Name" id="account-name" placeholder="e.g. Meezan Salary, Cash in Hand" required></wa-input>
+
+            <wa-select label="Account Type" id="account-type" value="bank">
+              <wa-option value="cash">Cash in Hand</wa-option>
+              <wa-option value="bank">Bank Account</wa-option>
+              <wa-option value="wallet">Mobile Wallet</wa-option>
+            </wa-select>
+
+            <wa-input label="Bank / Institution Name" id="account-institution" placeholder="e.g. Meezan Bank, HBL, Nayapay, Raast"></wa-input>
+            <wa-input label="Starting / Initial Balance (PKR)" type="number" id="account-initial-balance" placeholder="e.g. 50000" value="0"></wa-input>
+
+            <div style="display:flex; gap:0.5rem; margin-top:0.5rem;">
+              <wa-button variant="brand" id="account-save-btn" size="l" style="flex:1;">
+                Save Account
+              </wa-button>
+              <wa-button variant="danger" appearance="outlined" id="account-delete-btn" size="l" style="display:none;">
+                ${icon('trash')}
+              </wa-button>
+            </div>
+          </form>
+        </wa-drawer>
       </div>
     `;
   },
@@ -520,11 +529,152 @@ export const hisabScreen = {
     let income = 0;
     let expense = 0;
     let backendSummary = null;
+    let cachedAccounts = [];
 
     const txDrawer = document.getElementById('tx-drawer');
     const debtDrawer = document.getElementById('debt-drawer');
     const savingsGoalDrawer = document.getElementById('savings-goal-drawer');
     const savingsDepositDrawer = document.getElementById('savings-deposit-drawer');
+    const accountDrawer = document.getElementById('account-drawer');
+
+    function openAddAccountDrawer() {
+      const editIdEl = document.getElementById('account-edit-id');
+      const nameEl = document.getElementById('account-name');
+      const typeEl = document.getElementById('account-type');
+      const instEl = document.getElementById('account-institution');
+      const initBalEl = document.getElementById('account-initial-balance');
+      const delBtn = document.getElementById('account-delete-btn');
+
+      if (editIdEl) editIdEl.value = '';
+      if (nameEl) nameEl.value = '';
+      if (typeEl) typeEl.value = 'bank';
+      if (instEl) instEl.value = '';
+      if (initBalEl) initBalEl.value = '0';
+      if (delBtn) delBtn.style.display = 'none';
+
+      if (accountDrawer) {
+        accountDrawer.label = 'Add New Account';
+        if (typeof accountDrawer.show === 'function') accountDrawer.show();
+        else accountDrawer.open = true;
+      }
+    }
+
+    function openEditAccountDrawer(acc) {
+      const editIdEl = document.getElementById('account-edit-id');
+      const nameEl = document.getElementById('account-name');
+      const typeEl = document.getElementById('account-type');
+      const instEl = document.getElementById('account-institution');
+      const initBalEl = document.getElementById('account-initial-balance');
+      const delBtn = document.getElementById('account-delete-btn');
+
+      if (editIdEl) editIdEl.value = acc.id || '';
+      if (nameEl) nameEl.value = acc.name || acc.key || '';
+      if (typeEl) typeEl.value = acc.type || (acc.key === 'Cash' ? 'cash' : (acc.key === 'Wallet' ? 'wallet' : 'bank'));
+      if (instEl) instEl.value = acc.institution_name || '';
+      if (initBalEl) initBalEl.value = acc.initial_balance !== undefined ? acc.initial_balance : (acc.balance || 0);
+      if (delBtn) delBtn.style.display = acc.id ? 'inline-flex' : 'none';
+
+      if (accountDrawer) {
+        accountDrawer.label = `Edit ${acc.name || 'Account'}`;
+        if (typeof accountDrawer.show === 'function') accountDrawer.show();
+        else accountDrawer.open = true;
+      }
+    }
+
+    function updateAccountDropdowns(accountsList) {
+      if (!accountsList || !accountsList.length) return;
+      const optionsHtml = accountsList.map((a) => {
+        const val = a.id ? String(a.id) : (a.key || a.name);
+        const name = a.name || a.key;
+        const bal = parseFloat(a.balance || 0);
+        return `<wa-option value="${val}">${name} (PKR ${formatAmount(bal)})</wa-option>`;
+      }).join('');
+
+      const singleWalletSel = document.getElementById('tx-payment-method');
+      const fromWalletSel = document.getElementById('tx-from-wallet');
+      const toWalletSel = document.getElementById('tx-to-wallet');
+      const familySourceSel = document.getElementById('tx-family-source-wallet');
+      const depositWalletSel = document.getElementById('deposit-wallet');
+
+      if (singleWalletSel) singleWalletSel.innerHTML = optionsHtml;
+      if (fromWalletSel) fromWalletSel.innerHTML = optionsHtml;
+      if (toWalletSel) {
+        toWalletSel.innerHTML = optionsHtml;
+        if (accountsList.length > 1) {
+          toWalletSel.value = accountsList[1].id ? String(accountsList[1].id) : (accountsList[1].key || accountsList[1].name);
+        }
+      }
+      if (familySourceSel) familySourceSel.innerHTML = optionsHtml;
+      if (depositWalletSel) depositWalletSel.innerHTML = optionsHtml;
+    }
+
+    function renderAccountsUI() {
+      const accountsContainer = document.getElementById('hisab-accounts-container');
+      const sState = householdStore.get();
+      const accountsList = (sState.accounts && sState.accounts.length)
+        ? sState.accounts
+        : (backendSummary?.accounts && backendSummary.accounts.length
+            ? backendSummary.accounts
+            : (sState.wallets || []));
+
+      cachedAccounts = accountsList;
+
+      if (accountsContainer) {
+        if (!accountsList || accountsList.length === 0) {
+          accountsContainer.innerHTML = `
+            <div class="card" style="padding:0.6rem 0.75rem; border-radius:12px; font-size:0.8rem; color:var(--wa-color-text-quiet); text-align:center; flex:1;">
+              No accounts added yet. Tap "+ Add Account" to configure cash or bank balance.
+            </div>
+          `;
+        } else {
+          accountsContainer.innerHTML = accountsList.map((acc) => {
+            const type = (acc.type || (acc.key ? acc.key.toLowerCase() : 'cash'));
+            let iconName = 'money-bill-wave';
+            let bg = 'var(--wa-color-green-90, #dcfce7)';
+            let color = '#16a34a';
+
+            if (type.includes('bank') || type.includes('card')) {
+              iconName = 'building-columns';
+              bg = 'var(--wa-color-blue-90, #dbeafe)';
+              color = '#2563eb';
+            } else if (type.includes('wallet')) {
+              iconName = 'mobile-screen-button';
+              bg = 'var(--wa-color-orange-90, #ffedd5)';
+              color = '#ea580c';
+            }
+
+            const name = acc.name || acc.key || 'Account';
+            const bal = parseFloat(acc.balance || 0);
+
+            return `
+              <div class="card hisab-account-card" data-account-id="${acc.id || acc.key}" style="padding:0.65rem 0.6rem; border-radius:12px; background:var(--wa-color-surface-default); min-width:115px; flex:0 0 auto; box-sizing:border-box; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; border:1px solid var(--wa-color-surface-border, #e2e8f0); transition:transform 0.15s ease;" title="Click to view or adjust ${name}">
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; background:${bg}; color:${color}; font-size:0.8rem; margin-bottom:0.35rem; flex-shrink:0;">
+                  ${icon(iconName)}
+                </span>
+                <div style="font-size:0.75rem; font-weight:700; color:var(--wa-color-text-quiet); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; width:100%; max-width:110px; margin-bottom:2px;">
+                  ${name}
+                </div>
+                <div style="font-size:0.85rem; font-weight:850; color:var(--wa-color-text-normal); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; width:100%;">
+                  PKR ${formatAmount(bal)}
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          accountsContainer.querySelectorAll('.hisab-account-card').forEach((card) => {
+            card.addEventListener('click', () => {
+              const accId = card.getAttribute('data-account-id');
+              const acc = accountsList.find((a) => String(a.id || a.key) === String(accId));
+              if (acc) {
+                openEditAccountDrawer(acc);
+              }
+            });
+          });
+        }
+      }
+
+      updateAccountDropdowns(accountsList);
+    }
 
     let currentTransferSubmode = 'wallet';
 
@@ -1099,19 +1249,8 @@ export const hisabScreen = {
         }
       }
 
-      // Multi-Wallet Balances Update
-      const walletsList = (storeState.wallets && storeState.wallets.length) ? storeState.wallets : (sum?.wallets || []);
-      const cashObj = Array.isArray(walletsList) ? walletsList.find(w => w.key === 'Cash') : null;
-      const bankObj = Array.isArray(walletsList) ? walletsList.find(w => w.key === 'Bank') : null;
-      const walletObj = Array.isArray(walletsList) ? walletsList.find(w => w.key === 'Wallet') : null;
-
-      const cashBalEl = document.getElementById('wallet-balance-cash');
-      const bankBalEl = document.getElementById('wallet-balance-bank');
-      const walletBalEl = document.getElementById('wallet-balance-wallet');
-
-      if (cashBalEl) cashBalEl.textContent = `PKR ${formatAmount(cashObj?.balance || 0)}`;
-      if (bankBalEl) bankBalEl.textContent = `PKR ${formatAmount(bankObj?.balance || 0)}`;
-      if (walletBalEl) walletBalEl.textContent = `PKR ${formatAmount(walletObj?.balance || 0)}`;
+      // Multi-Wallet & Custom Accounts Balances Update
+      renderAccountsUI();
 
       paceBadges.forEach((pb) => {
         if (income === 0 && expense === 0 && familyTransfers === 0) {
@@ -1746,6 +1885,18 @@ export const hisabScreen = {
         transaction_date: date,
       };
 
+      // Map account IDs to payload
+      const selectedAcc = cachedAccounts.find(a => String(a.id) === String(paymentMethod) || a.name === paymentMethod || a.key === paymentMethod);
+      if (selectedAcc && selectedAcc.id) {
+        txPayload.account_id = selectedAcc.id;
+        txPayload.payment_method = selectedAcc.type === 'bank' ? 'Bank' : (selectedAcc.type === 'wallet' ? 'Wallet' : 'Cash');
+      }
+      const selectedDestAcc = cachedAccounts.find(a => String(a.id) === String(destMethod) || a.name === destMethod || a.key === destMethod);
+      if (selectedDestAcc && selectedDestAcc.id) {
+        txPayload.destination_account_id = selectedDestAcc.id;
+        txPayload.destination_payment_method = selectedDestAcc.type === 'bank' ? 'Bank' : (selectedDestAcc.type === 'wallet' ? 'Wallet' : 'Cash');
+      }
+
       if (editId) {
         // Edit flow
         try {
@@ -2042,6 +2193,95 @@ export const hisabScreen = {
     document.getElementById('btn-savings-deposit-submit')?.addEventListener('click', (e) => {
       e.preventDefault();
       handleSavingsDepositSubmit(e);
+    });
+
+    // ---------------- Accounts Management Listeners ----------------
+    const btnAddAccount = document.getElementById('btn-add-account');
+    const accountSaveBtn = document.getElementById('account-save-btn');
+    const accountDeleteBtn = document.getElementById('account-delete-btn');
+
+    btnAddAccount?.addEventListener('click', () => {
+      openAddAccountDrawer();
+    });
+
+    accountSaveBtn?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const editId = document.getElementById('account-edit-id')?.value;
+      const name = document.getElementById('account-name')?.value?.trim();
+      const type = document.getElementById('account-type')?.value || 'bank';
+      const instName = document.getElementById('account-institution')?.value?.trim();
+      const initBal = parseFloat(document.getElementById('account-initial-balance')?.value || 0);
+
+      if (!name) {
+        pushToast({ message: 'Please enter an account name', variant: 'warning' });
+        return;
+      }
+
+      accountSaveBtn.loading = true;
+      try {
+        const payload = {
+          name,
+          type,
+          institution_name: instName || null,
+          initial_balance: isNaN(initBal) ? 0 : initBal,
+        };
+
+        if (editId) {
+          await api.updateHisabAccount(editId, payload, hid);
+          pushToast({ message: `${name} updated successfully!`, variant: 'success' });
+        } else {
+          await api.createHisabAccount(payload, hid);
+          pushToast({ message: `${name} added successfully!`, variant: 'success' });
+        }
+
+        if (accountDrawer) {
+          if (typeof accountDrawer.hide === 'function') accountDrawer.hide();
+          else accountDrawer.open = false;
+        }
+
+        await householdSync.sync({ force: true });
+        renderAccountsUI();
+      } catch (err) {
+        console.error('[Account Save Error]:', err);
+        pushToast({ message: err.message || 'Failed to save account', variant: 'danger' });
+      } finally {
+        accountSaveBtn.loading = false;
+      }
+    });
+
+    accountDeleteBtn?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const editId = document.getElementById('account-edit-id')?.value;
+      const name = document.getElementById('account-name')?.value || 'this account';
+      if (!editId) return;
+
+      const confirmed = await confirmDialog({
+        title: 'Delete Account',
+        message: `Are you sure you want to remove ${name}? If it has existing transactions, it will be safely archived without losing your transaction history.`,
+        confirmText: 'Delete',
+        destructive: true,
+      });
+
+      if (!confirmed) return;
+
+      accountDeleteBtn.loading = true;
+      try {
+        await api.deleteHisabAccount(editId, hid);
+        pushToast({ message: `${name} removed`, variant: 'success' });
+
+        if (accountDrawer) {
+          if (typeof accountDrawer.hide === 'function') accountDrawer.hide();
+          else accountDrawer.open = false;
+        }
+
+        await householdSync.sync({ force: true });
+        renderAccountsUI();
+      } catch (err) {
+        console.error('[Account Delete Error]:', err);
+        pushToast({ message: err.message || 'Failed to delete account', variant: 'danger' });
+      } finally {
+        accountDeleteBtn.loading = false;
+      }
     });
   },
 };

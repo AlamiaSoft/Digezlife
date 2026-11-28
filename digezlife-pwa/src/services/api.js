@@ -60,6 +60,19 @@ class ApiService {
       headers['X-Tenant-ID'] = household;
     }
 
+    const startTime = Date.now();
+    let logEntry = {
+      timestamp: new Date().toLocaleTimeString(),
+      method: options.method || 'GET',
+      endpoint: cleanEndpoint,
+      fullUrl: url,
+      status: 'PENDING',
+      duration: 0,
+      requestPayload: options.body ? JSON.parse(options.body) : null,
+      response: null,
+      error: null,
+    };
+
     try {
       const response = await fetch(url, {
         ...options,
@@ -67,23 +80,47 @@ class ApiService {
       });
 
       const data = await response.json().catch(() => ({}));
+      logEntry.duration = Date.now() - startTime;
+      logEntry.status = response.status;
+      logEntry.response = data;
+
+      if (typeof window !== 'undefined') {
+        window.__DEV_API_LOGS__ = window.__DEV_API_LOGS__ || [];
+        window.__DEV_API_LOGS__.unshift(logEntry);
+        if (window.__DEV_API_LOGS__.length > 50) window.__DEV_API_LOGS__.pop();
+        window.dispatchEvent(new CustomEvent('dev-api-logged', { detail: logEntry }));
+      }
 
       if (!response.ok) {
         const errorMsg = data.message || (data.errors ? Object.values(data.errors).flat().join(', ') : `HTTP Error ${response.status}`);
         const err = new Error(errorMsg);
         err.status = response.status;
         err.data = data;
+        logEntry.error = errorMsg;
         throw err;
       }
 
       return data;
     } catch (error) {
+      logEntry.duration = Date.now() - startTime;
+      if (logEntry.status === 'PENDING') logEntry.status = 'FAILED';
+      logEntry.error = error.message;
+
+      if (typeof window !== 'undefined') {
+        window.__DEV_API_LOGS__ = window.__DEV_API_LOGS__ || [];
+        if (!window.__DEV_API_LOGS__.includes(logEntry)) {
+          window.__DEV_API_LOGS__.unshift(logEntry);
+          if (window.__DEV_API_LOGS__.length > 50) window.__DEV_API_LOGS__.pop();
+        }
+        window.dispatchEvent(new CustomEvent('dev-api-logged', { detail: logEntry }));
+      }
+
       console.warn(`[API] ${options.method || 'GET'} ${cleanEndpoint} error:`, error.message);
       throw error;
     }
   }
 
-  get(endpoint, params = null) {
+  get(endpoint, params = null, options = {}) {
     let url = endpoint;
     if (params) {
       const sp = new URLSearchParams();
@@ -93,7 +130,7 @@ class ApiService {
       const qs = sp.toString();
       if (qs) url += (url.includes('?') ? '&' : '?') + qs;
     }
-    return this.request(url, { method: 'GET' });
+    return this.request(url, { method: 'GET', ...options });
   }
 
   post(endpoint, body = {}) {
@@ -162,6 +199,20 @@ class ApiService {
 
   async getCurrentUser() {
     return this.get('/api/v1/auth/me');
+  }
+
+  async loginWithGoogle() {
+    try {
+      const res = await this.get('/api/v1/auth/oauth/google');
+      if (res?.data?.attributes?.url) {
+        window.location.href = res.data.attributes.url;
+        return;
+      }
+    } catch (err) {
+      console.warn('[API] Failed to fetch Google redirect URL via API, falling back to direct navigation:', err);
+    }
+    const baseUrl = getApiBaseUrl();
+    window.location.href = `${baseUrl}/api/v1/auth/oauth/google`;
   }
 
   async getTenants() {
@@ -241,6 +292,27 @@ class ApiService {
 
   async destroyHisabTransaction(txId, householdId) {
     return this.deleteHisabTransaction(txId, householdId);
+  }
+
+  /* ---------------- Hisab Accounts Endpoints ---------------- */
+  async getHisabAccounts(householdId) {
+    const hid = householdId || this.currentHousehold || 'demo-household';
+    return this.get(`/${hid}/api/v1/hisab/accounts`);
+  }
+
+  async createHisabAccount(payload, householdId) {
+    const hid = householdId || this.currentHousehold || 'demo-household';
+    return this.post(`/${hid}/api/v1/hisab/accounts`, payload);
+  }
+
+  async updateHisabAccount(accountId, payload, householdId) {
+    const hid = householdId || this.currentHousehold || 'demo-household';
+    return this.put(`/${hid}/api/v1/hisab/accounts/${accountId}`, payload);
+  }
+
+  async deleteHisabAccount(accountId, householdId) {
+    const hid = householdId || this.currentHousehold || 'demo-household';
+    return this.delete(`/${hid}/api/v1/hisab/accounts/${accountId}`);
   }
 
   async getHisabDebts(filters, householdId) {
@@ -325,8 +397,12 @@ class ApiService {
     if (options.revision) {
       headers['If-None-Match'] = options.revision;
     }
-    const query = options.month ? `?month=${encodeURIComponent(options.month)}` : '';
-    return this.get(`/api/v1/household/snapshot${query}`, { headers });
+    const params = {};
+    if (options.month) params.month = options.month;
+    if (options.timeframe) params.timeframe = options.timeframe;
+    if (options.from_date) params.from_date = options.from_date;
+    if (options.to_date) params.to_date = options.to_date;
+    return this.get('/api/v1/household/snapshot', params, { headers });
   }
 
   async getHouseholdMembers() {

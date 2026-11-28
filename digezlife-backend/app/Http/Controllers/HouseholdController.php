@@ -562,8 +562,14 @@ class HouseholdController extends Controller
         $user = $request->user();
         $tenant = $this->getTenantForUser($request, $user);
         $month = $request->input('month');
+        $filters = [
+            'timeframe' => $request->input('timeframe', 'all'),
+            'month' => $month,
+            'from_date' => $request->input('from_date'),
+            'to_date' => $request->input('to_date'),
+        ];
 
-        $data = $snapshotService->getSnapshot($tenant, $user, $month);
+        $data = $snapshotService->getSnapshot($tenant, $user, $month, $filters);
 
         $clientRevision = $request->header('If-None-Match') ?: $request->input('revision');
         if ($clientRevision && $clientRevision === $data['revision']) {

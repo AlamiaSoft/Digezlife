@@ -7,6 +7,7 @@ import { swrCache } from '../services/cache.js';
 import { formatAmount, formatDate, formatRelativeTime } from '../utils/format.js';
 import { householdStore } from '../state/household-store.js';
 import { householdSync } from '../services/household-sync.js';
+import { filterStore } from '../state/filter-store.js';
 import { promptDialog } from '../services/dialog.js';
 
 function getTimeGreeting() {
@@ -135,8 +136,8 @@ export const homeScreen = {
         <!-- 1. HERO BALANCE & CASHFLOW CARD (Inspired by Design Kit) -->
         <a class="card" id="home-balance-card" href="#/hisab" style="text-decoration:none; color:inherit; display:block; padding:1.25rem; background:var(--wa-color-brand-fill-quiet); border:1px solid color-mix(in srgb, var(--wa-color-brand-fill) 20%, var(--wa-color-surface-border)); border-radius:18px;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-            <span class="text-quiet" style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em;">
-              GHAR KA BALANCE &bull; THIS MONTH
+            <span class="text-quiet" id="home-balance-eyebrow" style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em;">
+              GHAR KA BALANCE &bull; ${filterStore.getTimeframeLabel().toUpperCase()}
             </span>
             <span class="wa-tag badge-emerald" id="home-balance-badge" style="font-size:0.7rem; font-weight:700;">ON TRACK</span>
           </div>
@@ -391,6 +392,9 @@ export const homeScreen = {
 
       // 2. Authoritative Financial Summary
       if (summary) {
+        const eyebrowEl = document.getElementById('home-balance-eyebrow');
+        if (eyebrowEl) eyebrowEl.textContent = `GHAR KA BALANCE • ${filterStore.getTimeframeLabel().toUpperCase()}`;
+
         const income = parseFloat(summary.income || 0);
         const expense = parseFloat(summary.expenses || 0);
         const netSavings = parseFloat(summary.balance || 0);

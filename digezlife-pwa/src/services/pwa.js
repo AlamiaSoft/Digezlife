@@ -20,6 +20,10 @@ function registerServiceWorker() {
 
   window.addEventListener('load', async () => {
     try {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        window.location.reload();
+      });
+
       const registration = await navigator.serviceWorker.register('/sw.js');
 
       registration.addEventListener('updatefound', () => {

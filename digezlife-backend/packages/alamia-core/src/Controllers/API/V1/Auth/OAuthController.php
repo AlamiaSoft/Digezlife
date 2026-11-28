@@ -8,10 +8,11 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Laravel\Socialite\Facades\Socialite;
+use Symfony\Component\HttpFoundation\Response;
 
 class OAuthController extends BaseController
 {
-    public function redirect(string $provider): JsonResponse
+    public function redirect(Request $request, string $provider): Response
     {
         $this->validateProvider($provider);
 
@@ -30,6 +31,10 @@ class OAuthController extends BaseController
             ->redirect()
             ->getTargetUrl();
 
+        if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
+            return redirect($url);
+        }
+
         return $this->successResponse([
             'type' => 'oauth-redirect',
             'attributes' => [
@@ -40,13 +45,17 @@ class OAuthController extends BaseController
         ]);
     }
 
-    public function callback(Request $request, string $provider): JsonResponse
+    public function callback(Request $request, string $provider): Response
     {
         $this->validateProvider($provider);
 
         // Validate state parameter for CSRF protection
         $state = $request->input('state');
         if (! $state || ! cache()->has("oauth_state_{$state}")) {
+            if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
+                $frontendUrl = rtrim(env('FRONTEND_URL', 'https://gharlyapp.alamiaconnect.com'), '/');
+                return redirect("{$frontendUrl}/#/login?error=" . urlencode('Invalid or expired OAuth state parameter'));
+            }
             return $this->errorResponse(
                 'Invalid Request',
                 'Invalid or expired OAuth state parameter',
@@ -58,6 +67,10 @@ class OAuthController extends BaseController
         // Verify provider matches
         $stateData = cache()->get("oauth_state_{$state}");
         if ($stateData['provider'] !== $provider) {
+            if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
+                $frontendUrl = rtrim(env('FRONTEND_URL', 'https://gharlyapp.alamiaconnect.com'), '/');
+                return redirect("{$frontendUrl}/#/login?error=" . urlencode('OAuth provider mismatch'));
+            }
             return $this->errorResponse(
                 'Invalid Request',
                 'OAuth provider mismatch',
@@ -72,6 +85,10 @@ class OAuthController extends BaseController
         try {
             $socialiteUser = Socialite::driver($provider)->stateless()->user();
         } catch (Exception $e) {
+            if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
+                $frontendUrl = rtrim(env('FRONTEND_URL', 'https://gharlyapp.alamiaconnect.com'), '/');
+                return redirect("{$frontendUrl}/#/login?error=" . urlencode($e->getMessage()));
+            }
             return $this->errorResponse('OAuth Failed', $e->getMessage(), 400);
         }
 
@@ -82,10 +99,37 @@ class OAuthController extends BaseController
 
         if (! $user) {
             $user = $userModel::create([
-                'name' => $socialiteUser->getName(),
+                'name' => $socialiteUser->getName() ?: 'Household Member',
                 'email' => $socialiteUser->getEmail(),
                 'email_verified_at' => now(),
             ]);
+        }
+
+        // Auto-provision personal household if user does not belong to any
+        $tenant = $user->tenants()->first();
+        if (! $tenant) {
+            $tenantId = 'hsh_' . strtolower(\Illuminate\Support\Str::random(8));
+            $tenant = \Alamia\Core\Tenant\Models\Tenant::create([
+                'id' => $tenantId,
+                'name' => ($user->name ?: 'My') . "'s Household",
+                'status' => 'active',
+            ]);
+            \App\Models\TenantMembership::create([
+                'tenant_id' => $tenant->id,
+                'user_id' => $user->id,
+                'is_owner' => true,
+                'status' => 'active',
+                'joined_at' => now(),
+            ]);
+
+            if (class_exists(\Modules\Grocery\Models\GroceryList::class)) {
+                \Modules\Grocery\Models\GroceryList::create([
+                    'tenant_id' => $tenant->id,
+                    'name' => 'Weekly Essentials',
+                    'icon' => 'cart',
+                    'color' => '#0d6b68',
+                ]);
+            }
         }
 
         // Store OAuth provider info
@@ -109,6 +153,19 @@ class OAuthController extends BaseController
         // Create auth token
         $token = $user->createToken('oauth-token')->plainTextToken;
 
+        // If accessed directly from browser redirect, bounce back to PWA with session
+        if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
+            $frontendUrl = rtrim(env('FRONTEND_URL', 'https://gharlyapp.alamiaconnect.com'), '/');
+            $queryParams = http_build_query([
+                'token' => $token,
+                'name' => $user->name,
+                'email' => $user->email,
+                'household_id' => $tenant?->id ?? '',
+                'household_name' => $tenant?->name ?? '',
+            ]);
+            return redirect("{$frontendUrl}/#/auth/callback?{$queryParams}");
+        }
+
         return $this->successResponse([
             'type' => 'users',
             'id' => $user->external_id,
@@ -120,6 +177,12 @@ class OAuthController extends BaseController
                 'token' => $token,
                 'token_type' => 'Bearer',
                 'provider' => $provider,
+                'household' => $tenant ? [
+                    'id' => $tenant->id,
+                    'name' => $tenant->name,
+                    'plan' => $tenant->plan ?? 'free',
+                    'is_owner' => true,
+                ] : null,
             ],
         ]);
     }

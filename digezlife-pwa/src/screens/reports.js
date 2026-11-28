@@ -5,8 +5,9 @@ import { icon } from '../components/icon.js';
 import { t } from '../i18n/index.js';
 import { formatAmount } from '../utils/format.js';
 import { BRAND } from '../config/brand.js';
+import { filterStore } from '../state/filter-store.js';
 
-let currentPeriod = 'this_month';
+let currentPeriod = 'all';
 let customFrom = '';
 let customTo = '';
 let reportData = null;
@@ -73,6 +74,9 @@ export const reportsScreen = {
 
         <!-- Timeframe Filter Chips -->
         <div class="filter-chips-row" id="report-period-tabs" style="margin-bottom:1rem; overflow-x:auto; padding-bottom:4px;">
+          <button type="button" class="filter-chip ${currentPeriod === 'all' ? 'is-active' : ''}" data-period="all">
+            All Time
+          </button>
           <button type="button" class="filter-chip ${currentPeriod === 'this_month' ? 'is-active' : ''}" data-period="this_month">
             This Month
           </button>

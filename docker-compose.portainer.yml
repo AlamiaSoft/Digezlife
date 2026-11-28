@@ -65,6 +65,11 @@ services:
       SUPERADMIN_PASSWORD: "${SUPERADMIN_PASSWORD}"
       REDIS_HOST: "${REDIS_HOST:-gharly-redis}"
       REDIS_PORT: "${REDIS_PORT:-6379}"
+      # Google OAuth 2.0 Credentials
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET}"
+      GOOGLE_REDIRECT_URI: "${GOOGLE_REDIRECT_URI:-https://gharlapi.alamiaconnect.com/api/v1/auth/oauth/google/callback}"
+      FRONTEND_URL: "${FRONTEND_URL:-https://gharlyapp.alamiaconnect.com}"
     volumes:
       - gharly-storage:/app/storage
       - gharly-db:/app/database

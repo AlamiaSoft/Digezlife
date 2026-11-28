@@ -4,6 +4,7 @@
  */
 import { api } from './api.js';
 import { authStore, networkStore } from '../state/store.js';
+import { filterStore } from '../state/filter-store.js';
 import {
   householdStore,
   loadCachedSnapshot,
@@ -54,10 +55,10 @@ export const householdSync = {
 
   /**
    * Fetch authoritative household snapshot and reconcile client store.
-   * @param {Object} options - { force: boolean, month: string }
+   * @param {Object} options - { force: boolean, month: string, timeframe: string, from_date: string, to_date: string }
    */
   async sync(options = {}) {
-    const { force = false, month = null } = options;
+    const { force = false, month = null, timeframe = null, from_date = null, to_date = null } = options;
     const { household } = authStore.get();
     const hid = household?.id || 'demo-household';
 
@@ -71,8 +72,19 @@ export const householdSync = {
     setSyncStatus('syncing');
 
     try {
+      const activeFilter = filterStore.get();
+      const resolvedTimeframe = timeframe !== null ? timeframe : activeFilter.timeframe;
+      const resolvedFromDate = from_date !== null ? from_date : activeFilter.fromDate;
+      const resolvedToDate = to_date !== null ? to_date : activeFilter.toDate;
+
       const currentRevision = force ? null : householdStore.get().revision;
-      const res = await api.getHouseholdSnapshot(hid, { revision: currentRevision, month });
+      const res = await api.getHouseholdSnapshot(hid, {
+        revision: currentRevision,
+        month,
+        timeframe: resolvedTimeframe,
+        from_date: resolvedFromDate,
+        to_date: resolvedToDate,
+      });
 
       if (res?.status === 'not_modified' || res?.status === 304) {
         setSyncStatus('synced');

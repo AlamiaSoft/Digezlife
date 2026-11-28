@@ -11,6 +11,7 @@ use App\Models\User;
 use Illuminate\Support\Carbon;
 use Modules\Grocery\Models\GroceryItem;
 use Modules\Grocery\Models\GroceryList;
+use Modules\Hisab\Models\HisabAccount;
 use Modules\Hisab\Models\HisabDebt;
 use Modules\Hisab\Models\HisabSavingsGoal;
 use Modules\Hisab\Models\HisabTransaction;
@@ -21,7 +22,7 @@ class HouseholdSnapshotService
     /**
      * Build an authoritative snapshot for a household tenant and user.
      */
-    public function getSnapshot(Tenant $tenant, User $user, ?string $month = null): array
+    public function getSnapshot(Tenant $tenant, User $user, ?string $month = null, ?array $filters = null): array
     {
         $targetMonth = $month ?: now()->format('Y-m');
 
@@ -30,8 +31,8 @@ class HouseholdSnapshotService
             ->where('user_id', $user->id)
             ->first();
 
-        // 2. Authoritative Financial Summary (Current Month)
-        $financialSummary = $this->calculateFinancialSummary($tenant, $targetMonth);
+        // 2. Authoritative Financial Summary
+        $financialSummary = $this->calculateFinancialSummary($tenant, $month, $filters);
 
         // 3. Transactions & Debts
         $transactions = HisabTransaction::where('tenant_id', $tenant->id)
@@ -235,6 +236,7 @@ class HouseholdSnapshotService
             ],
             'summary' => $financialSummary,
             'wallets' => $financialSummary['wallets'] ?? [],
+            'accounts' => $financialSummary['accounts'] ?? [],
             'transactions' => $transactions->values()->all(),
             'debts' => $debts->values()->all(),
             'savings_goals' => $savingsGoals->values()->all(),
@@ -270,49 +272,77 @@ class HouseholdSnapshotService
     }
 
     /**
-     * Authoritative financial calculations for a month.
+     * Authoritative financial calculations for a month or timeframe period.
      */
-    public function calculateFinancialSummary(Tenant $tenant, string $month): array
+    public function calculateFinancialSummary(Tenant $tenant, string|array|null $period = null, ?array $filters = null): array
     {
-        $income = (float) HisabTransaction::where('tenant_id', $tenant->id)
-            ->where('type', 'income')
-            ->where('transaction_date', 'like', "{$month}%")
-            ->sum('amount');
+        $timeframe = 'all';
+        $month = null;
+        $fromDate = null;
+        $toDate = null;
 
-        $expenses = (float) HisabTransaction::where('tenant_id', $tenant->id)
-            ->where('type', 'expense')
-            ->where('transaction_date', 'like', "{$month}%")
-            ->sum('amount');
+        if (is_array($period)) {
+            $timeframe = $period['timeframe'] ?? 'all';
+            $month = $period['month'] ?? null;
+            $fromDate = $period['from_date'] ?? null;
+            $toDate = $period['to_date'] ?? null;
+        } elseif (is_string($period)) {
+            if ($period === 'all') {
+                $timeframe = 'all';
+            } elseif (preg_match('/^\d{4}-\d{2}$/', $period)) {
+                $timeframe = 'month';
+                $month = $period;
+            } else {
+                $timeframe = $period;
+            }
+        }
 
-        $familyTransfers = (float) HisabTransaction::where('tenant_id', $tenant->id)
-            ->where('type', 'transfer')
-            ->where('transfer_type', 'family')
-            ->where('transaction_date', 'like', "{$month}%")
-            ->sum('amount');
+        if (is_array($filters)) {
+            $timeframe = $filters['timeframe'] ?? $timeframe;
+            $month = $filters['month'] ?? $month;
+            $fromDate = $filters['from_date'] ?? $fromDate;
+            $toDate = $filters['to_date'] ?? $toDate;
+        }
+
+        $applyDateFilter = function ($query) use ($timeframe, $month, $fromDate, $toDate) {
+            if ($timeframe === 'month') {
+                $targetMonth = $month ?: now()->format('Y-m');
+                return $query->where('transaction_date', 'like', "{$targetMonth}%");
+            } elseif ($timeframe === 'week') {
+                return $query->whereBetween('transaction_date', [now()->startOfWeek()->format('Y-m-d'), now()->endOfWeek()->format('Y-m-d')]);
+            } elseif ($timeframe === 'today') {
+                return $query->where('transaction_date', now()->format('Y-m-d'));
+            } elseif ($timeframe === 'custom' && $fromDate && $toDate) {
+                return $query->whereBetween('transaction_date', [$fromDate, $toDate]);
+            }
+            return $query; // Default 'all'
+        };
+
+        $income = (float) $applyDateFilter(HisabTransaction::where('tenant_id', $tenant->id)->where('type', 'income'))->sum('amount');
+        $expenses = (float) $applyDateFilter(HisabTransaction::where('tenant_id', $tenant->id)->where('type', 'expense'))->sum('amount');
+        $familyTransfers = (float) $applyDateFilter(HisabTransaction::where('tenant_id', $tenant->id)->where('type', 'transfer')->where('transfer_type', 'family'))->sum('amount');
 
         $balance = $income - $expenses - $familyTransfers;
 
         if ($income === 0.0 && $expenses === 0.0 && $familyTransfers === 0.0) {
             $status = 'balanced';
             $pace = 'No Activity';
-            $insight = 'No income or expenses recorded yet this month.';
+            $insight = 'No transactions recorded yet for this period.';
         } elseif ($balance >= 0) {
             $status = 'surplus';
             $pace = 'Good Pace';
             $rate = $income > 0 ? round(($balance / $income) * 100) : 100;
             $transferNote = $familyTransfers > 0 ? " (after PKR " . number_format($familyTransfers, 0) . " family support)" : "";
-            $insight = "Healthy monthly surplus of PKR " . number_format($balance, 0) . " ({$rate}% savings rate){$transferNote}.";
+            $insight = "Healthy surplus of PKR " . number_format($balance, 0) . " ({$rate}% savings rate){$transferNote}.";
         } else {
             $status = 'deficit';
             $pace = 'High Spending';
             $deficit = abs($balance);
-            $insight = "Monthly spending and family transfers exceed total income by PKR " . number_format($deficit, 0) . ".";
+            $insight = "Spending and family transfers exceed total income by PKR " . number_format($deficit, 0) . ".";
         }
 
         // Category breakdown
-        $byCategory = HisabTransaction::where('tenant_id', $tenant->id)
-            ->where('type', 'expense')
-            ->where('transaction_date', 'like', "{$month}%")
+        $byCategory = $applyDateFilter(HisabTransaction::where('tenant_id', $tenant->id)->where('type', 'expense'))
             ->selectRaw('category, SUM(amount) as total, COUNT(*) as count')
             ->groupBy('category')
             ->orderBy('total', 'desc')
@@ -329,10 +359,7 @@ class HouseholdSnapshotService
             });
 
         // Weekly pace
-        $txList = HisabTransaction::where('tenant_id', $tenant->id)
-            ->where('type', 'expense')
-            ->where('transaction_date', 'like', "{$month}%")
-            ->get();
+        $txList = $applyDateFilter(HisabTransaction::where('tenant_id', $tenant->id)->where('type', 'expense'))->get();
 
         $w1 = 0; $w2 = 0; $w3 = 0; $w4 = 0;
         foreach ($txList as $tx) {
@@ -352,6 +379,27 @@ class HouseholdSnapshotService
             ['label' => 'Week 4', 'sub' => '22–31', 'amount' => $w4, 'percentage' => $w4 > 0 ? round(($w4 / $maxWeek) * 100) : 0],
         ];
 
+        // Custom User Accounts
+        $accounts = HisabAccount::where('tenant_id', $tenant->id)
+            ->where('is_archived', false)
+            ->orderBy('is_default', 'desc')
+            ->orderBy('id', 'asc')
+            ->get()
+            ->map(function ($acc) {
+                return [
+                    'id' => $acc->id,
+                    'name' => $acc->name,
+                    'type' => $acc->type,
+                    'institution_name' => $acc->institution_name,
+                    'account_number' => $acc->account_number,
+                    'initial_balance' => (float) $acc->initial_balance,
+                    'balance' => $acc->calculateBalance(),
+                    'color' => $acc->color ?: ($acc->type === 'cash' ? '#16a34a' : ($acc->type === 'bank' ? '#2563eb' : '#ea580c')),
+                    'icon' => $acc->icon ?: ($acc->type === 'cash' ? 'money-bill-wave' : ($acc->type === 'bank' ? 'building-columns' : 'mobile-screen-button')),
+                    'is_default' => (bool) $acc->is_default,
+                ];
+            });
+
         // Multi-Wallet Balances (Cumulative Envelope Accounting)
         $allTxs = HisabTransaction::where('tenant_id', $tenant->id)->get();
         $normalizeWallet = function (?string $method): string {
@@ -362,6 +410,11 @@ class HouseholdSnapshotService
         };
 
         $walletBalances = ['Cash' => 0.0, 'Bank' => 0.0, 'Wallet' => 0.0];
+        foreach ($accounts as $acc) {
+            $wType = $normalizeWallet($acc['type']);
+            $walletBalances[$wType] += (float) $acc['initial_balance'];
+        }
+
         foreach ($allTxs as $tx) {
             $amt = (float) $tx->amount;
             if ($tx->type === 'income') {
@@ -408,7 +461,8 @@ class HouseholdSnapshotService
         ];
 
         return [
-            'month' => $month,
+            'timeframe' => $timeframe,
+            'month' => $month ?: now()->format('Y-m'),
             'income' => $income,
             'expenses' => $expenses,
             'family_transfers' => $familyTransfers,
@@ -419,6 +473,7 @@ class HouseholdSnapshotService
             'by_category' => $byCategory->values()->all(),
             'weekly_pace' => $weeklyPace,
             'wallets' => $wallets,
+            'accounts' => $accounts->values()->all(),
         ];
     }
 

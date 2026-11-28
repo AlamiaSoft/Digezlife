@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Modules\Hisab\Models\HisabAccount;
 use Modules\Hisab\Models\HisabDebt;
 use Modules\Hisab\Models\HisabSavingsContribution;
 use Modules\Hisab\Models\HisabSavingsGoal;
@@ -50,8 +51,10 @@ class HisabController extends Controller
             'amount' => 'required|numeric|min:0.01',
             'currency' => 'nullable|string|size:3',
             'category' => 'nullable|string|max:50',
-            'payment_method' => 'nullable|string|max:30',
-            'destination_payment_method' => 'nullable|string|max:30',
+            'payment_method' => 'nullable|string|max:50',
+            'account_id' => 'nullable|integer',
+            'destination_payment_method' => 'nullable|string|max:50',
+            'destination_account_id' => 'nullable|integer',
             'transfer_type' => 'nullable|in:wallet,family',
             'recipient_name' => 'nullable|string|max:100',
             'recipient_user_id' => 'nullable|exists:users,id',
@@ -92,7 +95,9 @@ class HisabController extends Controller
             'currency' => $validated['currency'] ?? 'PKR',
             'category' => $category,
             'payment_method' => $paymentMethod,
+            'account_id' => $validated['account_id'] ?? null,
             'destination_payment_method' => $destMethod,
+            'destination_account_id' => $validated['destination_account_id'] ?? null,
             'transfer_type' => $type === 'transfer' ? $transferType : null,
             'recipient_name' => $recipientName,
             'recipient_user_id' => $recipientUserId,
@@ -124,25 +129,36 @@ class HisabController extends Controller
      */
     public function getSummary(Request $request): JsonResponse
     {
-        $month = $request->input('month', now()->format('Y-m'));
+        $tenantId = (function_exists('tenant') && tenant('id'))
+            ? (string) tenant('id')
+            : ($request->route('tenant') ?: $request->header('X-Tenant-ID') ?: ($request->user()?->tenants()->first()?->id) ?: 'demo-household');
 
-        $income = (float) HisabTransaction::where('type', 'income')
-            ->where('transaction_date', 'like', "{$month}%")
-            ->sum('amount');
+        $timeframe = $request->input('timeframe', 'all');
+        $month = $request->input('month');
+        $fromDate = $request->input('from_date');
+        $toDate = $request->input('to_date');
 
-        $expense = (float) HisabTransaction::where('type', 'expense')
-            ->where('transaction_date', 'like', "{$month}%")
-            ->sum('amount');
+        $applyDateFilter = function ($query) use ($timeframe, $month, $fromDate, $toDate) {
+            if ($timeframe === 'month') {
+                $m = $month ?: now()->format('Y-m');
+                return $query->where('transaction_date', 'like', "{$m}%");
+            } elseif ($timeframe === 'week') {
+                return $query->whereBetween('transaction_date', [now()->startOfWeek()->format('Y-m-d'), now()->endOfWeek()->format('Y-m-d')]);
+            } elseif ($timeframe === 'today') {
+                return $query->where('transaction_date', now()->format('Y-m-d'));
+            } elseif ($timeframe === 'custom' && $fromDate && $toDate) {
+                return $query->whereBetween('transaction_date', [$fromDate, $toDate]);
+            }
+            return $query; // Default 'all'
+        };
 
-        $familyTransfers = (float) HisabTransaction::where('type', 'transfer')
-            ->where('transfer_type', 'family')
-            ->where('transaction_date', 'like', "{$month}%")
-            ->sum('amount');
+        $income = (float) $applyDateFilter(HisabTransaction::where('type', 'income'))->sum('amount');
+        $expense = (float) $applyDateFilter(HisabTransaction::where('type', 'expense'))->sum('amount');
+        $familyTransfers = (float) $applyDateFilter(HisabTransaction::where('type', 'transfer')->where('transfer_type', 'family'))->sum('amount');
 
         $net = $income - $expense - $familyTransfers;
 
-        $byCategory = HisabTransaction::where('type', 'expense')
-            ->where('transaction_date', 'like', "{$month}%")
+        $byCategory = $applyDateFilter(HisabTransaction::where('type', 'expense'))
             ->selectRaw('category, SUM(amount) as total')
             ->groupBy('category')
             ->orderBy('total', 'desc')
@@ -257,8 +273,29 @@ class HisabController extends Controller
             ],
         ];
 
+        $accounts = HisabAccount::where('tenant_id', $tenantId)
+            ->where('is_archived', false)
+            ->orderBy('is_default', 'desc')
+            ->orderBy('id', 'asc')
+            ->get()
+            ->map(function ($acc) {
+                return [
+                    'id' => $acc->id,
+                    'name' => $acc->name,
+                    'type' => $acc->type,
+                    'institution_name' => $acc->institution_name,
+                    'account_number' => $acc->account_number,
+                    'initial_balance' => (float) $acc->initial_balance,
+                    'balance' => $acc->calculateBalance(),
+                    'color' => $acc->color ?: ($acc->type === 'cash' ? '#16a34a' : ($acc->type === 'bank' ? '#2563eb' : '#ea580c')),
+                    'icon' => $acc->icon ?: ($acc->type === 'cash' ? 'money-bill-wave' : ($acc->type === 'bank' ? 'building-columns' : 'mobile-screen-button')),
+                    'is_default' => (bool) $acc->is_default,
+                ];
+            });
+
         return response()->json([
             'data' => [
+                'timeframe' => $timeframe,
                 'month' => $month,
                 'total_income' => $income,
                 'total_expense' => $expense,
@@ -270,6 +307,7 @@ class HisabController extends Controller
                 'total_to_receive' => $lentTotal,
                 'total_to_pay' => $borrowedTotal,
                 'wallets' => $wallets,
+                'accounts' => $accounts,
             ],
         ]);
     }
@@ -410,8 +448,10 @@ class HisabController extends Controller
             'amount' => 'required|numeric|min:0.01',
             'currency' => 'nullable|string|size:3',
             'category' => 'nullable|string|max:50',
-            'payment_method' => 'nullable|string|max:30',
-            'destination_payment_method' => 'nullable|string|max:30',
+            'payment_method' => 'nullable|string|max:50',
+            'account_id' => 'nullable|integer',
+            'destination_payment_method' => 'nullable|string|max:50',
+            'destination_account_id' => 'nullable|integer',
             'transfer_type' => 'nullable|in:wallet,family',
             'recipient_name' => 'nullable|string|max:100',
             'recipient_user_id' => 'nullable|integer',
@@ -444,7 +484,9 @@ class HisabController extends Controller
         }
 
         $validated['payment_method'] = $paymentMethod;
+        $validated['account_id'] = array_key_exists('account_id', $validated) ? $validated['account_id'] : $transaction->account_id;
         $validated['destination_payment_method'] = $destMethod;
+        $validated['destination_account_id'] = array_key_exists('destination_account_id', $validated) ? $validated['destination_account_id'] : $transaction->destination_account_id;
         $validated['transfer_type'] = $type === 'transfer' ? $transferType : null;
         $validated['recipient_name'] = $recipientName;
         $validated['recipient_user_id'] = $recipientUserId;
@@ -876,6 +918,175 @@ class HisabController extends Controller
                 'goal' => $goal->fresh(['contributions', 'creator:id,name']),
                 'contribution' => $contribution,
             ],
+        ]);
+    }
+
+    /**
+     * List all accounts for the household.
+     */
+    public function indexAccounts(Request $request): JsonResponse
+    {
+        $tenantId = (function_exists('tenant') && tenant('id'))
+            ? (string) tenant('id')
+            : ($request->route('tenant') ?: $request->header('X-Tenant-ID') ?: ($request->user()?->tenants()->first()?->id) ?: 'demo-household');
+
+        $accounts = HisabAccount::where('tenant_id', $tenantId)
+            ->where('is_archived', false)
+            ->orderBy('is_default', 'desc')
+            ->orderBy('id', 'asc')
+            ->get()
+            ->map(function ($acc) {
+                return [
+                    'id' => $acc->id,
+                    'name' => $acc->name,
+                    'type' => $acc->type,
+                    'institution_name' => $acc->institution_name,
+                    'account_number' => $acc->account_number,
+                    'initial_balance' => (float) $acc->initial_balance,
+                    'balance' => $acc->calculateBalance(),
+                    'color' => $acc->color ?: ($acc->type === 'cash' ? '#16a34a' : ($acc->type === 'bank' ? '#2563eb' : '#ea580c')),
+                    'icon' => $acc->icon ?: ($acc->type === 'cash' ? 'money-bill-wave' : ($acc->type === 'bank' ? 'building-columns' : 'mobile-screen-button')),
+                    'is_default' => (bool) $acc->is_default,
+                ];
+            });
+
+        return response()->json(['data' => $accounts]);
+    }
+
+    /**
+     * Store a new account.
+     */
+    public function storeAccount(Request $request): JsonResponse
+    {
+        $tenantId = (function_exists('tenant') && tenant('id'))
+            ? (string) tenant('id')
+            : ($request->route('tenant') ?: $request->header('X-Tenant-ID') ?: ($request->user()?->tenants()->first()?->id) ?: 'demo-household');
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:100',
+            'type' => 'required|in:cash,bank,wallet,other',
+            'institution_name' => 'nullable|string|max:100',
+            'account_number' => 'nullable|string|max:50',
+            'initial_balance' => 'nullable|numeric',
+            'color' => 'nullable|string|max:30',
+            'icon' => 'nullable|string|max:50',
+            'is_default' => 'nullable|boolean',
+        ]);
+
+        $account = HisabAccount::create([
+            'tenant_id' => $tenantId,
+            'name' => $validated['name'],
+            'type' => $validated['type'],
+            'institution_name' => $validated['institution_name'] ?? null,
+            'account_number' => $validated['account_number'] ?? null,
+            'initial_balance' => $validated['initial_balance'] ?? 0.00,
+            'currency' => 'PKR',
+            'color' => $validated['color'] ?? ($validated['type'] === 'cash' ? '#16a34a' : ($validated['type'] === 'bank' ? '#2563eb' : '#ea580c')),
+            'icon' => $validated['icon'] ?? ($validated['type'] === 'cash' ? 'money-bill-wave' : ($validated['type'] === 'bank' ? 'building-columns' : 'mobile-screen-button')),
+            'is_default' => $validated['is_default'] ?? false,
+            'created_by' => $request->user()?->id,
+        ]);
+
+        return response()->json([
+            'message' => 'Account created successfully',
+            'data' => [
+                'id' => $account->id,
+                'name' => $account->name,
+                'type' => $account->type,
+                'institution_name' => $account->institution_name,
+                'account_number' => $account->account_number,
+                'initial_balance' => (float) $account->initial_balance,
+                'balance' => $account->calculateBalance(),
+                'color' => $account->color,
+                'icon' => $account->icon,
+                'is_default' => (bool) $account->is_default,
+            ],
+        ], 201);
+    }
+
+    /**
+     * Show account details.
+     */
+    public function showAccount(string $id): JsonResponse
+    {
+        $account = HisabAccount::findOrFail($id);
+
+        return response()->json([
+            'data' => [
+                'id' => $account->id,
+                'name' => $account->name,
+                'type' => $account->type,
+                'institution_name' => $account->institution_name,
+                'account_number' => $account->account_number,
+                'initial_balance' => (float) $account->initial_balance,
+                'balance' => $account->calculateBalance(),
+                'color' => $account->color,
+                'icon' => $account->icon,
+                'is_default' => (bool) $account->is_default,
+            ],
+        ]);
+    }
+
+    /**
+     * Update an account.
+     */
+    public function updateAccount(Request $request, string $id): JsonResponse
+    {
+        $account = HisabAccount::findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => 'sometimes|required|string|max:100',
+            'type' => 'sometimes|required|in:cash,bank,wallet,other',
+            'institution_name' => 'nullable|string|max:100',
+            'account_number' => 'nullable|string|max:50',
+            'initial_balance' => 'nullable|numeric',
+            'color' => 'nullable|string|max:30',
+            'icon' => 'nullable|string|max:50',
+            'is_default' => 'nullable|boolean',
+        ]);
+
+        $account->update($validated);
+
+        return response()->json([
+            'message' => 'Account updated successfully',
+            'data' => [
+                'id' => $account->id,
+                'name' => $account->name,
+                'type' => $account->type,
+                'institution_name' => $account->institution_name,
+                'account_number' => $account->account_number,
+                'initial_balance' => (float) $account->initial_balance,
+                'balance' => $account->calculateBalance(),
+                'color' => $account->color,
+                'icon' => $account->icon,
+                'is_default' => (bool) $account->is_default,
+            ],
+        ]);
+    }
+
+    /**
+     * Delete or archive an account.
+     */
+    public function destroyAccount(string $id): JsonResponse
+    {
+        $account = HisabAccount::findOrFail($id);
+
+        $hasTxs = HisabTransaction::where('account_id', $account->id)
+            ->orWhere('destination_account_id', $account->id)
+            ->exists();
+
+        if ($hasTxs) {
+            $account->update(['is_archived' => true]);
+            return response()->json([
+                'message' => 'Account archived successfully because it contains transaction history',
+                'archived' => true,
+            ]);
+        }
+
+        $account->delete();
+        return response()->json([
+            'message' => 'Account deleted successfully',
+            'archived' => false,
         ]);
     }
 }

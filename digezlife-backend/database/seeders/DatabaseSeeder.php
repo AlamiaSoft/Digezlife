@@ -56,9 +56,32 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        // 2. Create Demo Users (GharlyApp & DigEzLife)
+        // 2. Create Demo Users & Developer Admin (amr.shah@gmail.com)
+        $devUser = User::updateOrCreate(
+            ['email' => 'amr.shah@gmail.com'],
+            [
+                'name' => 'Amr Shah (Dev)',
+                'password' => Hash::make('Password123!'),
+                'email_verified_at' => now(),
+            ]
+        );
+        if (! $devUser->tenants()->where('tenants.id', $tenant->id)->exists()) {
+            $devUser->tenants()->attach($tenant->id, ['role' => 'admin']);
+        }
+        if (class_exists(\Alamia\Core\Authorization\Models\SuperAdmin::class)) {
+            \Alamia\Core\Authorization\Models\SuperAdmin::updateOrCreate(
+                ['email' => 'amr.shah@gmail.com'],
+                [
+                    'name' => 'Amr Shah (Dev)',
+                    'password' => Hash::make('Password123!'),
+                    'status' => 'active',
+                    'email_verified_at' => now(),
+                ]
+            );
+        }
+
         $demoEmails = ['demo@gharlyapp.com', 'demo@digezlife.com'];
-        $demoPassword = env('DEMO_USER_PASSWORD', 'demo-user-key-token');
+        $demoPassword = env('DEMO_USER_PASSWORD', 'password123');
         foreach ($demoEmails as $email) {
             $u = User::firstOrCreate(
                 ['email' => $email],

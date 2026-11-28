@@ -4,6 +4,7 @@ import { appDrawerHTML, mountAppDrawer } from '../components/app-drawer-nav.js';
 import { toastHostHTML, mountToastHost } from '../components/toast-host.js';
 import { installPromptHTML, mountInstallPrompt } from '../components/install-prompt.js';
 import { pullToRefreshHTML, mountPullToRefresh } from '../components/pull-to-refresh.js';
+import { devConsoleHTML, mountDevConsole } from '../components/dev-console.js';
 import { networkStore } from '../state/store.js';
 
 /**
@@ -24,6 +25,7 @@ export function mountAppShell() {
       ${appDrawerHTML()}
       ${toastHostHTML()}
       ${installPromptHTML()}
+      ${devConsoleHTML()}
     </div>
   `;
 
@@ -31,6 +33,7 @@ export function mountAppShell() {
   mountToastHost();
   mountInstallPrompt();
   mountPullToRefresh();
+  mountDevConsole();
 
   document.addEventListener('screen:mounted', (e) => updateChrome(e.detail.meta || {}));
 

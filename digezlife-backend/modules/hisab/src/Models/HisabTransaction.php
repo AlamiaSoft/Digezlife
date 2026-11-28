@@ -20,7 +20,9 @@ class HisabTransaction extends Model
         'currency',
         'category',
         'payment_method',
+        'account_id',
         'destination_payment_method',
+        'destination_account_id',
         'transfer_type',
         'recipient_name',
         'recipient_user_id',
@@ -31,12 +33,24 @@ class HisabTransaction extends Model
 
     protected $casts = [
         'amount' => 'float',
+        'account_id' => 'integer',
+        'destination_account_id' => 'integer',
         'transaction_date' => 'date',
     ];
 
     protected static function getExternalIdPrefix(): string
     {
         return 'TXN';
+    }
+
+    public function account(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(HisabAccount::class, 'account_id');
+    }
+
+    public function destinationAccount(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(HisabAccount::class, 'destination_account_id');
     }
 
     public function creator(): \Illuminate\Database\Eloquent\Relations\BelongsTo
