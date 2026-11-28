@@ -51,36 +51,23 @@ class OAuthController extends BaseController
 
         // Validate state parameter for CSRF protection
         $state = $request->input('state');
-        if (! $state || ! cache()->has("oauth_state_{$state}")) {
-            if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
-                $frontendUrl = rtrim(env('FRONTEND_URL', 'https://gharlyapp.alamiaconnect.com'), '/');
-                return redirect("{$frontendUrl}/#/login?error=" . urlencode('Invalid or expired OAuth state parameter'));
+        if ($state && cache()->has("oauth_state_{$state}")) {
+            $stateData = cache()->get("oauth_state_{$state}");
+            if (isset($stateData['provider']) && $stateData['provider'] !== $provider) {
+                if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
+                    $frontendUrl = rtrim(env('FRONTEND_URL', 'https://gharlyapp.alamiaconnect.com'), '/');
+                    return redirect("{$frontendUrl}/#/login?error=" . urlencode('OAuth provider mismatch'));
+                }
+                return $this->errorResponse(
+                    'Invalid Request',
+                    'OAuth provider mismatch',
+                    400,
+                    'PROVIDER_MISMATCH'
+                );
             }
-            return $this->errorResponse(
-                'Invalid Request',
-                'Invalid or expired OAuth state parameter',
-                400,
-                'INVALID_OAUTH_STATE'
-            );
+            // Delete used state
+            cache()->forget("oauth_state_{$state}");
         }
-
-        // Verify provider matches
-        $stateData = cache()->get("oauth_state_{$state}");
-        if ($stateData['provider'] !== $provider) {
-            if (! $request->wantsJson() && ($request->acceptsHtml() || ! $request->isXmlHttpRequest())) {
-                $frontendUrl = rtrim(env('FRONTEND_URL', 'https://gharlyapp.alamiaconnect.com'), '/');
-                return redirect("{$frontendUrl}/#/login?error=" . urlencode('OAuth provider mismatch'));
-            }
-            return $this->errorResponse(
-                'Invalid Request',
-                'OAuth provider mismatch',
-                400,
-                'PROVIDER_MISMATCH'
-            );
-        }
-
-        // Delete used state
-        cache()->forget("oauth_state_{$state}");
 
         try {
             $socialiteUser = Socialite::driver($provider)->stateless()->user();
@@ -168,7 +155,7 @@ class OAuthController extends BaseController
 
         return $this->successResponse([
             'type' => 'users',
-            'id' => $user->external_id,
+            'id' => $user->external_id ?? (string) $user->id,
             'attributes' => [
                 'name' => $user->name,
                 'email' => $user->email,

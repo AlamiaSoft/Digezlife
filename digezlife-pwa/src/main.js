@@ -84,6 +84,15 @@ registerRoute('/analytics', reportsScreen);
 registerNotFound(() => `<div class="screen">${notFoundStateHTML()}</div>`);
 
 /* ---- Boot ---- */
+// Detect OAuth callback landing on frontend root or /api/...
+const searchParams = new URLSearchParams(window.location.search);
+if (searchParams.has('code') || window.location.pathname.includes('/auth/oauth/')) {
+  const code = searchParams.get('code') || '';
+  const state = searchParams.get('state') || '';
+  const error = searchParams.get('error') || '';
+  window.location.hash = `#/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}${error ? `&error=${encodeURIComponent(error)}` : ''}`;
+}
+
 mountAppShell();
 startRouter();
 initPwa();

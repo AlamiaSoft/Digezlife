@@ -29,29 +29,56 @@ export const authCallbackScreen = {
       const householdId = urlParams.get('household_id');
       const householdName = urlParams.get('household_name') || 'My Household';
       const error = urlParams.get('error');
+      const code = urlParams.get('code');
+      const state = urlParams.get('state');
 
       if (error) {
         throw new Error(decodeURIComponent(error));
       }
 
-      if (!token) {
+      let authToken = token;
+      let userName = name;
+      let userEmail = email;
+      let currentHouseholdId = householdId;
+      let currentHouseholdName = householdName;
+
+      // If token wasn't directly passed but authorization code was, exchange code with backend
+      if (!authToken && code) {
+        const res = await api.get('/api/v1/auth/oauth/google/callback', { code, state });
+        const resData = res?.data || res;
+        const meta = res?.meta || resData?.meta || {};
+        authToken = meta.token;
+        userName = resData?.attributes?.name || meta.user?.name || userName;
+        userEmail = resData?.attributes?.email || meta.user?.email || userEmail;
+        if (meta.household) {
+          currentHouseholdId = meta.household.id;
+          currentHouseholdName = meta.household.name;
+        }
+      }
+
+      if (!authToken) {
         throw new Error('Authentication token was not received from Google.');
       }
 
-      const user = { name, email };
-      const household = { id: householdId || 'demo-household', name: householdName };
+      const user = { name: userName, email: userEmail };
+      const household = { id: currentHouseholdId || 'demo-household', name: currentHouseholdName };
 
-      api.setToken(token);
-      if (householdId) {
-        api.setHousehold(householdId);
+      api.setToken(authToken);
+      if (currentHouseholdId) {
+        api.setHousehold(currentHouseholdId);
       }
 
-      login(user, token, household);
+      login(user, authToken, household);
 
       pushToast({
-        message: `Welcome to GharlyApp, ${name}!`,
+        message: `Welcome to GharlyApp, ${userName}!`,
         variant: 'success',
       });
+
+      // Clean ugly query and callback parameters from browser history
+      try {
+        window.history.replaceState(null, '', '#/home');
+      } catch (_) {}
 
       // Small delay for smooth transition
       setTimeout(() => {

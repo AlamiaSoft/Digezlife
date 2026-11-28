@@ -11,7 +11,7 @@
  *    revalidate too, so icons/fonts keep working offline after the
  *    first successful load.
  */
-const VERSION = 'gharlyapp-v2.3';
+const VERSION = 'gharlyapp-v2.4';
 const SHELL_CACHE = `${VERSION}-shell`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 
