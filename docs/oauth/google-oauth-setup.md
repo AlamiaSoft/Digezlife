@@ -32,6 +32,26 @@ These are the URIs where Google redirects users after approving account access:
 
 ---
 
+### C. OAuth Consent Screen (Crucial: User Type & Test Users)
+If you see **`Error 403: org_internal`** (*"GharlyApp can only be used within its organisation"*), your OAuth consent screen is configured as **Internal** instead of **External**.
+
+To fix this:
+1. In Google Cloud Console, go to **APIs & Services** &rarr; **OAuth consent screen** (or [Direct Link](https://console.cloud.google.com/apis/credentials/consent)).
+2. Under **User Type**, change from **Internal** to **External**:
+   - If you cannot change it in-place, click **MAKE EXTERNAL** or re-select **External** and save.
+3. **Publishing Status**:
+   - **Option A (Testing mode - Recommended for quick testing):** Keep Publishing Status as **Testing**, scroll down to **Test users**, click **+ ADD USERS**, and add:
+     - `aliairesearcher@gmail.com`
+     - `amr.shah@gmail.com`
+     - Any other tester emails.
+   - **Option B (Production mode - For all public users):** Click **PUBLISH APP** &rarr; confirm. Anyone with a personal Google account will be able to log in without needing to be added as a test user.
+4. **Scopes:** Ensure basic scopes are selected:
+   - `.../auth/userinfo.email`
+   - `.../auth/userinfo.profile`
+   - `openid`
+
+---
+
 ## 2. Portainer Stack Environment Variables
 
 In your Portainer Web UI:
